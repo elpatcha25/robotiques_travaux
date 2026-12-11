@@ -1,18 +1,14 @@
 // Numero DA : 2407822
 // NOM : TEMATIO TSAKENG
-// Projet de session 
+// Projet de session
 
 #include <MeAuriga.h>
 #include <Adafruit_seesaw.h>
 #include <ArduinoJson.h>
 
-const bool DEBUG_SERIE = false;
 const bool MODE_MISSION = true;
 const bool SEQUENCE_DEMARRAGE = true;
 const bool UTILISER_SERIAL1 = true;
-
-#define DBG_PRINT(...) do { if (DEBUG_SERIE) Serial.print(__VA_ARGS__); } while (0)
-#define DBG_PRINTLN(...) do { if (DEBUG_SERIE) Serial.println(__VA_ARGS__); } while (0)
 
 MeEncoderOnBoard Encoder_1(SLOT1);
 MeEncoderOnBoard Encoder_2(SLOT2);
@@ -50,7 +46,6 @@ const int NOMBRE_CAPTEURS = 5;
 const int VITESSE_CALIBRATION = 90;
 const double ANGLE_CALIBRATION = 360.0;
 const unsigned long INTERVALLE_LECTURE_CALIB = 20;
-const unsigned long INTERVALLE_AFFICHAGE_CALIB = 300;
 const unsigned long DUREE_MAX_CALIBRATION = 15000;
 
 const int VITESSE_CROISIERE_DEFAUT = 70;
@@ -60,7 +55,6 @@ const int VITESSE_REFERENCE = 70;
 const int VITESSE_MAX_PIVOT_MANUEL = 120;
 
 const unsigned long INTERVALLE_SUIVI = 10;
-const unsigned long INTERVALLE_AFFICHAGE_LIGNE = 200;
 const unsigned long INTERVALLE_TELEMETRIE = 1000;
 
 const float KP_LIGNE = 0.040f;
@@ -70,7 +64,6 @@ const float LIMITE_INTEGRALE_LIGNE = 10000.0f;
 const float CORRECTION_MAXIMALE_LIGNE = 60.0f;
 const float VALEUR_NORMALISEE_MAX = 1000.0f;
 const float SEUIL_DETECTION_LIGNE = 150.0f;
-const int INDEX_CAPTEUR_CENTRAL = 2;
 const int POIDS_CAPTEURS[NOMBRE_CAPTEURS] = { -2000, -1000, 0, 1000, 2000 };
 const int SENS_CORRECTION_LIGNE = 1;
 
@@ -184,7 +177,6 @@ int valeursMax[NOMBRE_CAPTEURS];
 double anglePrecedentCalib = 0;
 double rotationCumuleeCalib = 0;
 unsigned long derniereLectureCalib = 0;
-unsigned long dernierAffichageCalib = 0;
 unsigned long debutCalibration = 0;
 
 int vitesseCroisiere = VITESSE_CROISIERE_DEFAUT;
@@ -197,7 +189,6 @@ float correctionLigne = 0;
 bool premiereCorrectionLigne = true;
 
 unsigned long dernierSuivi = 0;
-unsigned long dernierAffichageLigne = 0;
 unsigned long debutPhaseSuivi = 0;
 double anglePrecedentDemiTour = 0;
 double rotationDemiTour = 0;
@@ -422,8 +413,6 @@ void validerCheckpoint(unsigned long maintenant, int numero) {
 void afficherEtat() {
   dernierEtatEnvoye = numeroEtat();
   envoyerTelemetrie(millis(), false);
-  DBG_PRINT("etat : ");
-  DBG_PRINTLN(dernierEtatEnvoye);
 }
 
 void verifierChangementEtat() {
@@ -599,31 +588,12 @@ void initialiserCalibration(unsigned long maintenant) {
   rotationCumuleeCalib = 0;
   anglePrecedentCalib = gyro.getAngleZ();
   derniereLectureCalib = maintenant;
-  dernierAffichageCalib = maintenant;
   debutCalibration = maintenant;
   for (int i = 0; i < NOMBRE_CAPTEURS; i++) {
     valeursCapteurs[i] = lyneTracker.analogRead(i);
     valeursMin[i] = valeursCapteurs[i];
     valeursMax[i] = valeursCapteurs[i];
   }
-  DBG_PRINTLN("Calibration : debut du pivot de 360 degres");
-}
-
-void afficherResultatsCalibration() {
-  DBG_PRINTLN("Resultats de calibration :");
-  for (int i = 0; i < NOMBRE_CAPTEURS; i++) {
-    DBG_PRINT("IR");
-    DBG_PRINT(i);
-    DBG_PRINT(" | min : ");
-    DBG_PRINT(valeursMin[i]);
-    DBG_PRINT(" | max : ");
-    DBG_PRINT(valeursMax[i]);
-    DBG_PRINT(" | ecart : ");
-    DBG_PRINTLN(valeursMax[i] - valeursMin[i]);
-  }
-  DBG_PRINT("Drapeau calibration : ");
-  if (estCalibre) DBG_PRINTLN("vrai");
-  else DBG_PRINTLN("faux");
 }
 
 void calibrationTask(unsigned long maintenant) {
@@ -636,12 +606,6 @@ void calibrationTask(unsigned long maintenant) {
     releverMinMax();
   }
 
-  if (maintenant - dernierAffichageCalib >= INTERVALLE_AFFICHAGE_CALIB) {
-    dernierAffichageCalib = maintenant;
-    DBG_PRINT("Calibration : rotation = ");
-    DBG_PRINTLN(rotationCumuleeCalib, 1);
-  }
-
   if (fabs(rotationCumuleeCalib) >= ANGLE_CALIBRATION) {
     arreterRobot();
     releverMinMax();
@@ -649,15 +613,12 @@ void calibrationTask(unsigned long maintenant) {
     for (int i = 0; i < NOMBRE_CAPTEURS; i++) {
       if (valeursMax[i] <= valeursMin[i]) estCalibre = false;
     }
-    DBG_PRINTLN("Calibration : pivot termine");
-    afficherResultatsCalibration();
     changerEtat(ATTENTE, maintenant);
     return;
   }
 
   if (maintenant - debutCalibration >= DUREE_MAX_CALIBRATION) {
     arreterRobot();
-    DBG_PRINTLN("Calibration : timeout");
     changerEtat(ATTENTE, maintenant);
     return;
   }
@@ -717,7 +678,6 @@ void initialiserSuivi(unsigned long maintenant) {
   compteurDetectionT = 0;
   finInhibitionT = 0;
   dernierSuivi = maintenant;
-  dernierAffichageLigne = maintenant;
   debutPhaseSuivi = maintenant;
   rotationDemiTour = 0;
   anglePrecedentDemiTour = gyro.getAngleZ();
@@ -726,11 +686,9 @@ void initialiserSuivi(unsigned long maintenant) {
   if (lirePositionLigne()) {
     phaseSuivi = SUIVI_NORMAL;
     premierVirageFait = true;
-    DBG_PRINTLN("Suivi de ligne : demarrage sur la ligne");
   } else {
     phaseSuivi = RECHERCHE_LIGNE;
     preparerAvanceDroite(maintenant);
-    DBG_PRINTLN("Aucune ligne : avance droit");
   }
 }
 
@@ -755,23 +713,10 @@ float calculerCorrectionLigne() {
   return constrain(correction, -CORRECTION_MAXIMALE_LIGNE, CORRECTION_MAXIMALE_LIGNE);
 }
 
-void afficherDiagnosticLigne() {
-  DBG_PRINT("Valeurs normalisees noir : ");
-  for (int i = 0; i < NOMBRE_CAPTEURS; i++) {
-    DBG_PRINT("IR");
-    DBG_PRINT(i);
-    DBG_PRINT(" = ");
-    DBG_PRINT(valeursNoir[i], 1);
-    DBG_PRINT("  ");
-  }
-  DBG_PRINTLN();
-}
-
 void reprendreSuivi(unsigned long maintenant) {
   reinitialiserPidLigne();
   phaseSuivi = SUIVI_NORMAL;
   debutPhaseSuivi = maintenant;
-  DBG_PRINTLN("Reprise du suivi de ligne");
   afficherEtat();
 }
 
@@ -782,9 +727,7 @@ void commencerDemiTour(unsigned long maintenant) {
   anglePrecedentDemiTour = gyro.getAngleZ();
   phaseSuivi = DEMI_TOUR_LIGNE;
   debutPhaseSuivi = maintenant;
-  dernierAffichageLigne = maintenant;
   afficherEtat();
-  DBG_PRINTLN("Demi-tour : recherche de la ligne");
 }
 
 void demarrerPivotVerif(double angleCible, unsigned long maintenant) {
@@ -813,14 +756,6 @@ bool pivotVerifTermine(unsigned long maintenant, bool versDroite) {
 
   if (angleAtteint || tempsEcoule) {
     arreterRobot();
-    DBG_PRINT("Pivot termine : rotation = ");
-    DBG_PRINT(fabs(rotationVerif), 1);
-    DBG_PRINT(" / ");
-    DBG_PRINT(angleCibleVerif, 0);
-    DBG_PRINT(" | duree = ");
-    DBG_PRINT(maintenant - debutEtapeVerif);
-    if (tempsEcoule && !angleAtteint) DBG_PRINTLN(" | TIMEOUT");
-    else DBG_PRINTLN(" | ok");
     return true;
   }
 
@@ -833,7 +768,7 @@ bool pivotVerifTermine(unsigned long maintenant, bool versDroite) {
   return false;
 }
 
-// ---------- PREMIER VIRAGE ET RECUPERATION DU  COLIS ----------
+// ---------- PREMIER VIRAGE ET RECUPERATION DU COLIS ----------
 
 void commencerPremierVirage(unsigned long maintenant) {
   arreterRobot();
@@ -843,7 +778,6 @@ void commencerPremierVirage(unsigned long maintenant) {
   debutPhaseSuivi = maintenant;
   preparerAvanceDroite(maintenant);
   afficherEtat();
-  DBG_PRINTLN("Premier virage : avance avant pivot");
 }
 
 void commencerApproche(unsigned long maintenant) {
@@ -854,7 +788,6 @@ void commencerApproche(unsigned long maintenant) {
   compteurBoite = 0;
   preparerAvanceDroite(maintenant);
   afficherEtat();
-  DBG_PRINTLN("Approche du colis");
 }
 
 void recupererColis(unsigned long maintenant) {
@@ -865,7 +798,6 @@ void recupererColis(unsigned long maintenant) {
   phaseSuivi = DEMI_TOUR_COLIS;
   demarrerPivotVerif(ANGLE_DEMI_TOUR_VERIF, maintenant);
   afficherEtat();
-  DBG_PRINTLN("Colis recupere : demi-tour");
 }
 
 // ---------- EMBRANCHEMENT EN T ----------
@@ -884,9 +816,6 @@ void commencerVerification(unsigned long maintenant) {
   phaseSuivi = VERIFICATION_T;
   debutPhaseSuivi = maintenant;
   afficherEtat();
-  DBG_PRINT("T detecte numero ");
-  DBG_PRINTLN(compteurT);
-  afficherDiagnosticLigne();
 }
 
 void terminerVerification(unsigned long maintenant) {
@@ -894,9 +823,6 @@ void terminerVerification(unsigned long maintenant) {
   finInhibitionT = maintenant + DUREE_INHIBITION_T;
   compteurDetectionT = 0;
   dernierePositionValide = 0;
-  DBG_PRINT("Verification : cote libre = ");
-  if (regardeDroite) DBG_PRINTLN("droite");
-  else DBG_PRINTLN("gauche");
   reprendreSuivi(maintenant);
 }
 
@@ -906,7 +832,6 @@ void commencerStationnement(unsigned long maintenant) {
   etapeParking = PARKING_PIVOT_RETOUR;
   demarrerPivotVerif(ANGLE_PIVOT_VERIF, maintenant);
   afficherEtat();
-  DBG_PRINTLN("Verification : T sans issue");
 }
 
 void verificationTask(unsigned long maintenant) {
@@ -915,11 +840,6 @@ void verificationTask(unsigned long maintenant) {
     case AVANCE_AVANT_PIVOT:
       if (distanceParcourueCm() >= DISTANCE_AVANCE_T_CM || maintenant - debutEtapeVerif >= DUREE_MAX_AVANCE) {
         arreterRobot();
-        DBG_PRINT("Avance au T : ");
-        DBG_PRINTLN(distanceParcourueCm(), 1);
-        DBG_PRINT("Verification : premier pivot vers la ");
-        if (regardeDroite) DBG_PRINTLN("droite");
-        else DBG_PRINTLN("gauche");
         demarrerPivotVerif(ANGLE_PIVOT_VERIF, maintenant);
         etapeVerif = PIVOT_PREMIER_COTE;
         break;
@@ -963,15 +883,6 @@ void verificationTask(unsigned long maintenant) {
       nombreMesuresCote = 0;
       bool bloque = distance <= DISTANCE_COTE_BLOQUE;
 
-      DBG_PRINT("Verification : mesures = ");
-      DBG_PRINT(mesuresCote[0], 1);
-      DBG_PRINT(" / ");
-      DBG_PRINT(mesuresCote[1], 1);
-      DBG_PRINT(" / ");
-      DBG_PRINT(mesuresCote[2], 1);
-      DBG_PRINT(" | mediane = ");
-      DBG_PRINTLN(distance, 1);
-
       if (!bloque) {
         terminerVerification(maintenant);
         return;
@@ -979,7 +890,6 @@ void verificationTask(unsigned long maintenant) {
 
       if (etapeVerif == MESURE_PREMIER_COTE) {
         regardeDroite = !regardeDroite;
-        DBG_PRINTLN("Verification : cote bloque, pivot de 180 degres");
         demarrerPivotVerif(ANGLE_DEMI_TOUR_VERIF, maintenant);
         etapeVerif = PIVOT_AUTRE_COTE;
         return;
@@ -1009,7 +919,6 @@ void stationnementTask(unsigned long maintenant) {
         debutPhaseSuivi = maintenant;
         etatColis = 2;
         validerCheckpoint(maintenant, 5);
-        DBG_PRINTLN("Colis depose");
       } else {
         avancerDroit(maintenant, VITESSE_STATIONNEMENT);
       }
@@ -1030,7 +939,6 @@ void suivreLigneTask(unsigned long maintenant) {
 
   if (!lyneTrackerPret || !estCalibre) {
     arreterRobot();
-    DBG_PRINTLN("Suivi impossible : calibration necessaire");
     changerEtat(ATTENTE, maintenant);
     return;
   }
@@ -1057,7 +965,6 @@ void suivreLigneTask(unsigned long maintenant) {
     case RECHERCHE_LIGNE:
       if (ligneDetectee) {
         arreterRobot();
-        DBG_PRINTLN("Ligne trouvee");
         if (!premierVirageFait) {
           commencerPremierVirage(maintenant);
         } else {
@@ -1077,7 +984,6 @@ void suivreLigneTask(unsigned long maintenant) {
           anglePrecedentVerif = angleActuel;
           debutEtapeVerif = maintenant;
           etapeVirage = VIRAGE_PIVOT;
-          DBG_PRINTLN("Premier virage : pivot a gauche");
         } else {
           avancerDroit(maintenant, VITESSE_AVANCE_T);
         }
@@ -1091,16 +997,12 @@ void suivreLigneTask(unsigned long maintenant) {
         arreterRobot();
         premierVirageFait = true;
         dernierePositionValide = positionLigne;
-        DBG_PRINT("Premier virage termine, angle = ");
-        DBG_PRINTLN(angleTourne, 1);
         reprendreSuivi(maintenant);
         return;
       }
 
       if (angleTourne >= ANGLE_MAX_VIRAGE || maintenant - debutEtapeVerif >= DUREE_MAX_VIRAGE) {
         arreterRobot();
-        DBG_PRINT("Premier virage echoue, angle = ");
-        DBG_PRINTLN(angleTourne, 1);
         changerEtat(ATTENTE, maintenant);
         return;
       }
@@ -1125,8 +1027,6 @@ void suivreLigneTask(unsigned long maintenant) {
             alerteLedActive = true;
             debutAlerteLed = maintenant;
             anneauAChanger = true;
-            DBG_PRINT("Boite detectee a ");
-            DBG_PRINTLN(distanceAvant, 1);
           }
         } else if (distanceAvant > 0 && distanceAvant <= DISTANCE_COLIS + MARGE_APPROCHE_DIRECTE) {
           commencerApproche(maintenant);
@@ -1135,10 +1035,8 @@ void suivreLigneTask(unsigned long maintenant) {
       } else {
         if (!modeAttentif && distanceAvant > 0 && distanceAvant <= DISTANCE_ATTENTIF) {
           modeAttentif = true;
-          DBG_PRINTLN("Mode attentif : objet devant");
         } else if (modeAttentif && distanceAvant >= DISTANCE_SORTIE_ATTENTIF) {
           modeAttentif = false;
-          DBG_PRINTLN("Fin du mode attentif");
         }
       }
 
@@ -1151,17 +1049,11 @@ void suivreLigneTask(unsigned long maintenant) {
 
         if (avantColis && boiteDetectee) {
           phaseSuivi = CONFIRMATION_PERTE;
-          DBG_PRINTLN("Ligne perdue vers la boite");
         } else if (fabs(dernierePositionValide) >= SEUIL_COURBE) {
           phaseSuivi = RECUPERATION_COURBE;
-          DBG_PRINT("Ligne perdue dans une courbe, derniere position = ");
-          DBG_PRINTLN(dernierePositionValide, 1);
         } else {
           phaseSuivi = CONFIRMATION_PERTE;
-          DBG_PRINTLN("Ligne absente : verification avant demi-tour");
         }
-
-        afficherDiagnosticLigne();
         return;
       }
 
@@ -1197,35 +1089,22 @@ void suivreLigneTask(unsigned long maintenant) {
       int pwmGauche = -magGauche;
       int pwmDroit = magDroit;
       appliquerPwm(pwmGauche, pwmDroit);
-
-      if (maintenant - dernierAffichageLigne >= INTERVALLE_AFFICHAGE_LIGNE) {
-        dernierAffichageLigne = maintenant;
-        DBG_PRINT("Position ligne : ");
-        DBG_PRINT(positionLigne, 1);
-        DBG_PRINT(" | Correction : ");
-        DBG_PRINT(correction, 1);
-        DBG_PRINT(" | PWM gauche : ");
-        DBG_PRINT(pwmGauche);
-        DBG_PRINT(" | PWM droit : ");
-        DBG_PRINTLN(pwmDroit);
-      }
       break;
     }
 
     case RECUPERATION_COURBE: {
       if (ligneDetectee) {
-        DBG_PRINTLN("Ligne retrouvee apres la courbe");
         reprendreSuivi(maintenant);
         return;
       }
       if (maintenant - debutPhaseSuivi >= DUREE_MAX_RECUPERATION || fabs(rotationRecuperation) >= ANGLE_MAX_RECUPERATION) {
-        DBG_PRINT("Recuperation echouee, rotation = ");
-        DBG_PRINTLN(rotationRecuperation, 1);
         commencerDemiTour(maintenant);
         rotationDemiTour = rotationRecuperation;
         return;
       }
-      int sens = (dernierePositionValide > 0) ? 1 : -1;
+      int sens;
+      if (dernierePositionValide > 0) sens = 1;
+      else sens = -1;
       commanderPivot(sens * SENS_CORRECTION_LIGNE * VITESSE_RECUPERATION);
       break;
     }
@@ -1247,17 +1126,12 @@ void suivreLigneTask(unsigned long maintenant) {
 
       if (angleTourne >= MAX_DEG_DEMI_TOUR) {
         arreterRobot();
-        DBG_PRINT("Demi-tour : MAX_DEG atteint, angle = ");
-        DBG_PRINTLN(angleTourne, 1);
-        afficherDiagnosticLigne();
         changerEtat(ATTENTE, maintenant);
         return;
       }
 
       if (ligneApresMin) {
         arreterRobot();
-        DBG_PRINT("Demi-tour : ligne detectee, angle = ");
-        DBG_PRINTLN(angleTourne, 1);
         dernierePositionValide = positionLigne;
         reprendreSuivi(maintenant);
         return;
@@ -1265,21 +1139,11 @@ void suivreLigneTask(unsigned long maintenant) {
 
       if (maintenant - debutPhaseSuivi >= DUREE_MAX_DEMI_TOUR) {
         arreterRobot();
-        DBG_PRINT("Demi-tour : timeout de securite, angle = ");
-        DBG_PRINTLN(angleTourne, 1);
         changerEtat(ATTENTE, maintenant);
         return;
       }
 
       commanderPivot(-VITESSE_DEMI_TOUR_FIXE);
-
-      if (maintenant - dernierAffichageLigne >= INTERVALLE_AFFICHAGE_LIGNE) {
-        dernierAffichageLigne = maintenant;
-        DBG_PRINT("Demi-tour : angle = ");
-        DBG_PRINT(angleTourne, 1);
-        DBG_PRINT(" | IR2 = ");
-        DBG_PRINTLN(valeursNoir[INDEX_CAPTEUR_CENTRAL], 1);
-      }
       break;
     }
 
@@ -1292,15 +1156,12 @@ void suivreLigneTask(unsigned long maintenant) {
       }
 
       if (compteurBoite >= CONFIRMATIONS_APPROCHE) {
-        DBG_PRINT("Approche terminee, distance = ");
-        DBG_PRINTLN(distanceAvant, 1);
         recupererColis(maintenant);
         return;
       }
 
       if (maintenant - debutPhaseSuivi >= DUREE_MAX_APPROCHE) {
         arreterRobot();
-        DBG_PRINTLN("Approche : timeout de securite");
         changerEtat(ATTENTE, maintenant);
         return;
       }
@@ -1316,7 +1177,6 @@ void suivreLigneTask(unsigned long maintenant) {
         phaseSuivi = RECHERCHE_LIGNE;
         preparerAvanceDroite(maintenant);
         afficherEtat();
-        DBG_PRINTLN("Demi-tour colis termine : recherche de ligne");
       }
       break;
 
@@ -1410,7 +1270,6 @@ void manuelTask(unsigned long maintenant) {
       if (compteurArrivee >= CONFIRMATIONS_ARRIVEE) {
         cpFEnvoye = true;
         validerCheckpoint(maintenant, 6);
-        DBG_PRINTLN("Arrivee a 10 cm de l'objet");
       }
     }
   }
@@ -1436,7 +1295,6 @@ void initialiserArrivee(unsigned long maintenant) {
   debutArrivee = maintenant;
   compteurArret = 0;
   preparerAvanceDroite(maintenant);
-  DBG_PRINTLN("Arrivee : prise de controle automatique");
 }
 
 void arriveeTask(unsigned long maintenant) {
@@ -1460,15 +1318,12 @@ void arriveeTask(unsigned long maintenant) {
       validerCheckpoint(maintenant, 6);
     }
     declencherKlaxon(maintenant);
-    DBG_PRINT("Arret devant l'objet a ");
-    DBG_PRINTLN(distance, 1);
     return;
   }
 
   if (maintenant - debutArrivee >= DUREE_MAX_ARRIVEE) {
     arreterRobot();
     arriveeTerminee = true;
-    DBG_PRINTLN("Arrivee : timeout de securite");
     return;
   }
 
@@ -1555,9 +1410,6 @@ void traiterCommande(String commande, unsigned long maintenant) {
   commande.trim();
   if (commande.length() == 0) return;
 
-  DBG_PRINT("cmd reçu : ");
-  DBG_PRINTLN(commande);
-
   if (commande.startsWith("l,")) { commandeLumiere(commande); return; }
   if (commande.startsWith("p,")) { commandeVitesse(commande); return; }
 
@@ -1633,13 +1485,7 @@ void traiterCommande(String commande, unsigned long maintenant) {
     return;
   }
 
-  String hex = "";
-  for (unsigned int i = 0; i < commande.length(); i++) {
-    char morceau[4];
-    snprintf(morceau, sizeof(morceau), "%02X ", (unsigned char)commande[i]);
-    hex += morceau;
-  }
-  repondre("commande INCONNUE : " + commande + " [" + hex + "]");
+  repondre("commande INCONNUE : " + commande);
 }
 
 // Ne garde que les caracteres ASCII visibles : le bruit est ignore
@@ -1707,8 +1553,6 @@ void setup() {
   gyro.begin();
 
   lyneTrackerPret = lyneTracker.begin();
-  if (lyneTrackerPret) DBG_PRINTLN("Connexion reussie au LyneTracker");
-  else DBG_PRINTLN("Erreur de connexion au LyneTracker");
 
   led.setpin(BROCHE_LED);
   eteindreLed();
